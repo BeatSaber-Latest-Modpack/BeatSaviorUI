@@ -10,30 +10,50 @@ namespace BeatSaviorUI.HarmonyPatches
 	[HarmonyPatch(typeof(SaberSwingRatingCounter), "ProcessNewData")]
 	public static class SaberSwingRatingCounterPatches
 	{
-		private static FieldInfo afterCutRating = typeof(SaberSwingRatingCounter).GetField("_afterCutRating", BindingFlags.NonPublic | BindingFlags.Instance);
+		private static readonly FieldInfo rateBeforeCut = AccessTools.Field(typeof(SaberSwingRatingCounter), "_rateBeforeCut");
+		private static readonly FieldInfo afterCutRating = AccessTools.Field(typeof(SaberSwingRatingCounter), "_afterCutRating");
 
 		public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
 		{
-			List<CodeInstruction> tmp = instructions.ToList();
+			var matcher = new CodeMatcher(instructions);
 
-			List<CodeInstruction> codeFirst = new List<CodeInstruction>()
+			// Before: if (_rateBeforeCut) _beforeCutRating = _saberMovementData.ComputeSwingRating(...);
+			matcher.MatchStartForward(
+					new CodeMatch(OpCodes.Ldarg_0),
+					new CodeMatch(OpCodes.Ldfld, rateBeforeCut))
+				.ThrowIfInvalid("BeatSaviorUI: could not find _rateBeforeCut check in SaberSwingRatingCounter.ProcessNewData");
+
+			var first = new CodeInstruction(OpCodes.Ldarg_0);
+			first.MoveLabelsFrom(matcher.Instruction);
+			matcher.Insert(first, new CodeInstruction(OpCodes.Call, SwingTranspilerHandler.PreparePreswingMethodInfo));
+
+			// Before each clamp: if (_afterCutRating > 1f) _afterCutRating = 1f;
+			// Pass the unclamped after-cut rating to AddPostswing.
+			var clampPattern = new[]
 			{
-				new CodeInstruction(OpCodes.Ldarg_0),
-				new CodeInstruction(OpCodes.Call, SwingTranspilerHandler.PreparePreswingMethodInfo)
+				new CodeMatch(OpCodes.Ldarg_0),
+				new CodeMatch(OpCodes.Ldfld, afterCutRating),
+				new CodeMatch(i => i.opcode == OpCodes.Ldc_R4 && i.operand is float f && f == 1f),
+				new CodeMatch(i => i.opcode == OpCodes.Ble_Un_S || i.opcode == OpCodes.Ble_Un)
 			};
 
-			List<CodeInstruction> codeSecond = new List<CodeInstruction>()
+			matcher.Start().MatchStartForward(clampPattern)
+				.ThrowIfInvalid("BeatSaviorUI: could not find _afterCutRating clamp in SaberSwingRatingCounter.ProcessNewData");
+
+			while (matcher.IsValid)
 			{
-				new CodeInstruction(OpCodes.Ldarg_0),
-				new CodeInstruction(OpCodes.Ldarg_0),
-				new CodeInstruction(OpCodes.Ldfld, afterCutRating),
-				new CodeInstruction(OpCodes.Call, SwingTranspilerHandler.AddPostswingMethodInfo)
-			};
+				var load = new CodeInstruction(OpCodes.Ldarg_0);
+				load.MoveLabelsFrom(matcher.Instruction);
+				matcher.InsertAndAdvance(
+						load,
+						new CodeInstruction(OpCodes.Ldarg_0),
+						new CodeInstruction(OpCodes.Ldfld, afterCutRating),
+						new CodeInstruction(OpCodes.Call, SwingTranspilerHandler.AddPostswingMethodInfo))
+					.Advance(1)
+					.MatchStartForward(clampPattern);
+			}
 
-			tmp.InsertRange(166, codeSecond);		// 157
-			tmp.InsertRange(114, codeFirst);		// 123
-
-			return tmp;
+			return matcher.InstructionEnumeration();
 		}
 	}
 }
