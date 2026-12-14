@@ -7,8 +7,8 @@
         <PluginId>BeatSaviorUI</PluginId>
         <PluginName>BeatSaviorUI</PluginName>
         <Authors>Mystogan, qqrz997</Authors>
-        <Version>1.0.3</Version>
-        <GameVersion>1.40.3</GameVersion>
+        <Version>1.0.3+modpack.1</Version>
+        <GameVersion>1.46.0</GameVersion>
         <Description>Adds various statistics to the level results screen. Does not track or save data externally.</Description>
         <ProjectHome>https://github.com/qqrz997/BeatSaviorUI</ProjectHome>
         <!--<ProjectSource></ProjectSource>-->
